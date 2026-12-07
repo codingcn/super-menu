@@ -178,6 +178,13 @@ final class ConfigStore {
 
     private func renderIconToRetinaPNG(_ image: NSImage, pointSize: CGFloat) -> Data? {
         let px = Int(pointSize * 2)
+        var proposed = NSRect(x: 0, y: 0, width: pointSize, height: pointSize)
+        guard let cgImg = image.cgImage(
+            forProposedRect: &proposed,
+            context: nil,
+            hints: [.ctm: AffineTransform(scale: 2.0)]
+        ) else { return nil }
+
         guard let rep = NSBitmapImageRep(
             bitmapDataPlanes: nil,
             pixelsWide: px,
@@ -192,12 +199,10 @@ final class ConfigStore {
         ) else { return nil }
         rep.size = NSSize(width: pointSize, height: pointSize)
 
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-        NSGraphicsContext.current?.imageInterpolation = .high
-        image.draw(in: NSRect(x: 0, y: 0, width: pointSize, height: pointSize), from: .zero, operation: .sourceOver, fraction: 1.0)
-        NSGraphicsContext.restoreGraphicsState()
-
+        if let ctx = NSGraphicsContext(bitmapImageRep: rep)?.cgContext {
+            ctx.interpolationQuality = .high
+            ctx.draw(cgImg, in: CGRect(x: 0, y: 0, width: px, height: px))
+        }
         return rep.representation(using: .png, properties: [:])
     }
 

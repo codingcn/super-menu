@@ -528,15 +528,15 @@ class FinderSync: FIFinderSync {
     }
 
     private enum Palette {
-        static let blue   = Tone(dark: NSColor(calibratedRed: 0.45, green: 0.72, blue: 0.98, alpha: 0.94), light: NSColor(calibratedRed: 0.14, green: 0.44, blue: 0.85, alpha: 0.92))
-        static let indigo = Tone(dark: NSColor(calibratedRed: 0.60, green: 0.64, blue: 0.96, alpha: 0.94), light: NSColor(calibratedRed: 0.28, green: 0.32, blue: 0.78, alpha: 0.92))
-        static let teal   = Tone(dark: NSColor(calibratedRed: 0.46, green: 0.80, blue: 0.82, alpha: 0.94), light: NSColor(calibratedRed: 0.12, green: 0.50, blue: 0.52, alpha: 0.92))
-        static let green  = Tone(dark: NSColor(calibratedRed: 0.48, green: 0.82, blue: 0.62, alpha: 0.94), light: NSColor(calibratedRed: 0.15, green: 0.52, blue: 0.32, alpha: 0.92))
-        static let purple = Tone(dark: NSColor(calibratedRed: 0.74, green: 0.64, blue: 0.96, alpha: 0.94), light: NSColor(calibratedRed: 0.44, green: 0.32, blue: 0.74, alpha: 0.92))
-        static let orange = Tone(dark: NSColor(calibratedRed: 0.94, green: 0.68, blue: 0.42, alpha: 0.94), light: NSColor(calibratedRed: 0.76, green: 0.42, blue: 0.14, alpha: 0.92))
-        static let amber  = Tone(dark: NSColor(calibratedRed: 0.92, green: 0.76, blue: 0.44, alpha: 0.94), light: NSColor(calibratedRed: 0.68, green: 0.48, blue: 0.14, alpha: 0.92))
-        static let slate  = Tone(dark: NSColor(calibratedWhite: 0.86, alpha: 0.86), light: NSColor(calibratedWhite: 0.24, alpha: 0.84))
-        static let red    = Tone(dark: NSColor(calibratedRed: 0.98, green: 0.42, blue: 0.40, alpha: 0.94), light: NSColor(calibratedRed: 0.82, green: 0.20, blue: 0.20, alpha: 0.92))
+        static let blue   = Tone(dark: NSColor(calibratedRed: 0.36, green: 0.68, blue: 1.00, alpha: 1.0), light: NSColor(calibratedRed: 0.08, green: 0.42, blue: 0.88, alpha: 1.0))
+        static let indigo = Tone(dark: NSColor(calibratedRed: 0.56, green: 0.60, blue: 1.00, alpha: 1.0), light: NSColor(calibratedRed: 0.28, green: 0.32, blue: 0.82, alpha: 1.0))
+        static let teal   = Tone(dark: NSColor(calibratedRed: 0.36, green: 0.82, blue: 0.84, alpha: 1.0), light: NSColor(calibratedRed: 0.08, green: 0.52, blue: 0.56, alpha: 1.0))
+        static let green  = Tone(dark: NSColor(calibratedRed: 0.38, green: 0.84, blue: 0.56, alpha: 1.0), light: NSColor(calibratedRed: 0.12, green: 0.56, blue: 0.30, alpha: 1.0))
+        static let purple = Tone(dark: NSColor(calibratedRed: 0.76, green: 0.58, blue: 1.00, alpha: 1.0), light: NSColor(calibratedRed: 0.48, green: 0.30, blue: 0.80, alpha: 1.0))
+        static let orange = Tone(dark: NSColor(calibratedRed: 1.00, green: 0.68, blue: 0.34, alpha: 1.0), light: NSColor(calibratedRed: 0.82, green: 0.42, blue: 0.08, alpha: 1.0))
+        static let amber  = Tone(dark: NSColor(calibratedRed: 0.98, green: 0.78, blue: 0.34, alpha: 1.0), light: NSColor(calibratedRed: 0.74, green: 0.50, blue: 0.08, alpha: 1.0))
+        static let slate  = Tone(dark: NSColor(calibratedWhite: 0.92, alpha: 0.92), light: NSColor(calibratedWhite: 0.20, alpha: 0.88))
+        static let red    = Tone(dark: NSColor(calibratedRed: 1.00, green: 0.40, blue: 0.38, alpha: 1.0), light: NSColor(calibratedRed: 0.84, green: 0.18, blue: 0.18, alpha: 1.0))
     }
 
     private func isDarkMode() -> Bool {
@@ -546,11 +546,22 @@ class FinderSync: FIFinderSync {
         return false
     }
 
+    private func loadRetinaPNG(at url: URL, pointSize: CGFloat = 16) -> NSImage? {
+        guard let data = try? Data(contentsOf: url),
+              let rep = NSBitmapImageRep(data: data) else {
+            return nil
+        }
+        // Explicitly declare @2x point size on the bitmap rep so Finder XPC never downscales to 1x
+        rep.size = NSSize(width: pointSize, height: pointSize)
+        let img = NSImage(size: NSSize(width: pointSize, height: pointSize))
+        img.addRepresentation(rep)
+        img.isTemplate = false
+        return img
+    }
+
     private func loadAppIcon(for app: AppEntry, fallback: String, style: MenuIconStyle) -> NSImage? {
         let cached = ConfigStore.shared.localAppIconsDir.appendingPathComponent("\(app.id).png")
-        if let data = try? Data(contentsOf: cached), let img = NSImage(data: data) {
-            img.size = NSSize(width: 16, height: 16)
-            img.isTemplate = false
+        if let img = loadRetinaPNG(at: cached) {
             return img
         }
         return nativeSymbol(fallback, accent: Palette.slate, style: style)
@@ -560,22 +571,26 @@ class FinderSync: FIFinderSync {
         let lower = ext.lowercased()
         if !lower.isEmpty {
             let cached = ConfigStore.shared.localTemplateIconsDir.appendingPathComponent("ext_\(lower).png")
-            if let data = try? Data(contentsOf: cached), let img = NSImage(data: data) {
-                img.size = NSSize(width: 16, height: 16)
-                img.isTemplate = false
+            if let img = loadRetinaPNG(at: cached) {
                 return img
             }
             if let utType = UTType(filenameExtension: lower) {
                 let icon = NSWorkspace.shared.icon(for: utType)
-                icon.size = NSSize(width: 16, height: 16)
-                icon.isTemplate = false
-                return icon
+                var rect = NSRect(x: 0, y: 0, width: 16, height: 16)
+                if let cg = icon.cgImage(forProposedRect: &rect, context: nil, hints: [.ctm: AffineTransform(scale: 2.0)]) {
+                    let rep = NSBitmapImageRep(cgImage: cg)
+                    rep.size = NSSize(width: 16, height: 16)
+                    let out = NSImage(size: NSSize(width: 16, height: 16))
+                    out.addRepresentation(rep)
+                    out.isTemplate = false
+                    return out
+                }
             }
         }
         return nativeSymbol(fallbackSymbol, accent: Palette.blue, style: style)
     }
 
-    /// Renders an optical-matched 16×16pt @2x monochrome SF Symbol matching macOS Finder's native menu icons.
+    /// Renders a pixel-locked 32×32 (@2x 16×16pt) monochrome/accent SF Symbol with zero fractional-scale blur.
     private func nativeSymbol(_ name: String, accent: Tone, style: MenuIconStyle, isDestructive: Bool = false) -> NSImage? {
         let dark = isDarkMode()
         let tint: NSColor
@@ -584,7 +599,6 @@ class FinderSync: FIFinderSync {
         } else {
             switch style {
             case .nativeMonochrome:
-                // Exact match to macOS native Finder menu glyphs (Move to Trash / Share / Quick Actions)
                 tint = dark
                     ? NSColor(calibratedWhite: 1.0, alpha: 0.92)
                     : NSColor(calibratedWhite: 0.0, alpha: 0.85)
@@ -597,10 +611,19 @@ class FinderSync: FIFinderSync {
             return nil
         }
 
-        // Use paletteColors (solid crisp monochrome, NOT hierarchicalColor which dims outer strokes to 40% muddy gray)
-        let cfg = NSImage.SymbolConfiguration(pointSize: 13.5, weight: .regular, scale: .medium)
+        // Choose native optical size that fits inside 32×32px @2x with 1:1 pixel accuracy (no fractional downscaling blur)
+        let cfg = NSImage.SymbolConfiguration(pointSize: 12.5, weight: .regular, scale: .medium)
             .applying(NSImage.SymbolConfiguration(paletteColors: [tint]))
         let configured = base.withSymbolConfiguration(cfg) ?? base
+
+        var proposed = NSRect(origin: .zero, size: configured.size)
+        guard let cgSym = configured.cgImage(
+            forProposedRect: &proposed,
+            context: nil,
+            hints: [.ctm: AffineTransform(scale: 2.0)]
+        ) else {
+            return configured
+        }
 
         let pt: CGFloat = 16
         let px = 32
@@ -620,20 +643,18 @@ class FinderSync: FIFinderSync {
         }
         rep.size = NSSize(width: pt, height: pt)
 
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-        NSGraphicsContext.current?.imageInterpolation = .high
-
-        // Draw at native 1:1 optical size (only constrain if wider/taller than 16pt) snapped to 0.5pt retina grid
-        let s = configured.size
-        let maxDim = max(s.width, s.height, 1)
-        let scale = maxDim > 15.5 ? (15.5 / maxDim) : 1.0
-        let w = (s.width * scale * 2).rounded() / 2
-        let h = (s.height * scale * 2).rounded() / 2
-        let x = ((pt - w) / 2.0 * 2).rounded() / 2
-        let y = ((pt - h) / 2.0 * 2).rounded() / 2
-        configured.draw(in: NSRect(x: x, y: y, width: w, height: h))
-        NSGraphicsContext.restoreGraphicsState()
+        if let ctx = NSGraphicsContext(bitmapImageRep: rep)?.cgContext {
+            ctx.interpolationQuality = .high
+            let symW = CGFloat(cgSym.width)
+            let symH = CGFloat(cgSym.height)
+            let maxDim = max(symW, symH, 1)
+            let scale: CGFloat = maxDim > CGFloat(px) ? (CGFloat(px) / maxDim) : 1.0
+            let drawW = (symW * scale).rounded()
+            let drawH = (symH * scale).rounded()
+            let x = ((CGFloat(px) - drawW) / 2.0).rounded()
+            let y = ((CGFloat(px) - drawH) / 2.0).rounded()
+            ctx.draw(cgSym, in: CGRect(x: x, y: y, width: drawW, height: drawH))
+        }
 
         let out = NSImage(size: NSSize(width: pt, height: pt))
         out.addRepresentation(rep)
