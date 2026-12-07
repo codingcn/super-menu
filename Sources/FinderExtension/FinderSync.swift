@@ -2,9 +2,14 @@ import AppKit
 import FinderSync
 import Foundation
 import UniformTypeIdentifiers
+import os
 
 @objc(FinderSync)
 class FinderSync: FIFinderSync {
+    private let logger = Logger(subsystem: SuperMenuConstants.extensionBundleID, category: "FinderSync")
+    private let lock = NSLock()
+    private var actionTable: [Int: ActionPayload] = [:]
+    private var nextActionTag: Int = 1000
 
     override init() {
         super.init()
@@ -119,6 +124,14 @@ class FinderSync: FIFinderSync {
         let controller = FIFinderSyncController.default()
         let targetURL = controller.targetedURL() ?? URL(fileURLWithPath: NSHomeDirectory())
         let selectedURLs = controller.selectedItemURLs() ?? []
+
+        // Keep only recent tags without wiping currently displayed menu items
+        lock.lock()
+        if actionTable.count > 400 {
+            let cutoff = nextActionTag - 150
+            actionTable = actionTable.filter { $0.key >= cutoff }
+        }
+        lock.unlock()
 
         let ctx = MenuContext(
             menuKind: menuKind,
@@ -661,21 +674,36 @@ class FinderSync: FIFinderSync {
         return out
     }
 
-    // MARK: - Action Factory
+    // MARK: - Action Factory (XPC-Safe via NSMenuItem.tag)
 
     private func makeItem(title: String, image: NSImage?, payload: ActionPayload) -> NSMenuItem {
+        lock.lock()
+        let tag = nextActionTag
+        nextActionTag += 1
+        actionTable[tag] = payload
+        lock.unlock()
+
         let item = NSMenuItem(title: title, action: #selector(onMenuItemClick(_:)), keyEquivalent: "")
         item.target = self
         item.image = image
-        item.representedObject = payload
+        item.tag = tag
         return item
     }
 
     @objc private func onMenuItemClick(_ sender: NSMenuItem) {
-        guard let payload = sender.representedObject as? ActionPayload,
-              let url = payload.encodeToURL() else {
+        lock.lock()
+        let payload = actionTable[sender.tag]
+        lock.unlock()
+
+        guard let payload else {
+            logger.error("No payload found for menu item tag \(sender.tag, privacy: .public) title=\(sender.title, privacy: .public)")
             return
         }
+        guard let url = payload.encodeToURL() else {
+            logger.error("Failed to encode ActionPayload to URL")
+            return
+        }
+        logger.notice("Dispatching action \(payload.kind.rawValue, privacy: .public) dir=\(payload.targetDirectory, privacy: .public)")
         NSWorkspace.shared.open(url)
     }
 }

@@ -253,6 +253,48 @@ final class ActionExecutor {
         return out
     }
 
+    // MARK: - Permission Error Recovery
+
+    private func isPermissionError(_ error: Error) -> Bool {
+        let nsErr = error as NSError
+        if nsErr.domain == NSCocoaErrorDomain && (nsErr.code == NSFileWriteNoPermissionError || nsErr.code == NSFileReadNoPermissionError) {
+            return true
+        }
+        if nsErr.domain == NSPOSIXErrorDomain && (nsErr.code == Int(EPERM) || nsErr.code == Int(EACCES)) {
+            return true
+        }
+        if let underlying = nsErr.userInfo[NSUnderlyingErrorKey] as? Error {
+            return isPermissionError(underlying)
+        }
+        return false
+    }
+
+    private func handleFileOperationError(_ error: Error, actionName: String, directory: URL, config: SuperMenuConfig) {
+        if isPermissionError(error) {
+            DispatchQueue.main.async {
+                NSApp.activate(ignoringOtherApps: true)
+                let alert = NSAlert()
+                alert.alertStyle = .warning
+                alert.messageText = "需要目录访问权限才能「\(actionName)」"
+                alert.informativeText = "macOS 阻止了在「\(directory.lastPathComponent)」中写入文件。\n\n请前往「系统设置 → 隐私与安全性 → 完全磁盘访问权限」（或「文件和文件夹」），勾选允许 SuperMenu，即可在任意目录顺畅使用。"
+                alert.addButton(withTitle: "打开系统设置")
+                alert.addButton(withTitle: "打开 SuperMenu 权限引导")
+                alert.addButton(withTitle: "稍后")
+
+                let resp = alert.runModal()
+                if resp == .alertFirstButtonReturn {
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
+                        NSWorkspace.shared.open(url)
+                    }
+                } else if resp == .alertSecondButtonReturn {
+                    self.onOpenSettingsRequested?()
+                }
+            }
+        } else {
+            feedback(config, symbol: "exclamationmark.triangle", title: "\(actionName)失败", subtitle: error.localizedDescription)
+        }
+    }
+
     // MARK: - 1. New File
 
     private func handleNewBuiltInFile(payload: ActionPayload, config: SuperMenuConfig) {
@@ -282,7 +324,7 @@ final class ActionExecutor {
             }
             feedback(config, symbol: template.systemImage, title: "已新建文件", subtitle: destURL.lastPathComponent)
         } catch {
-            feedback(config, symbol: "exclamationmark.triangle", title: "新建文件失败", subtitle: error.localizedDescription)
+            handleFileOperationError(error, actionName: "新建文件", directory: dir, config: config)
         }
     }
 
@@ -309,7 +351,7 @@ final class ActionExecutor {
             }
             feedback(config, symbol: "doc.badge.plus", title: "已从模板新建", subtitle: destURL.lastPathComponent)
         } catch {
-            feedback(config, symbol: "exclamationmark.triangle", title: "从模板新建失败", subtitle: error.localizedDescription)
+            handleFileOperationError(error, actionName: "从模板新建文件", directory: dir, config: config)
         }
     }
 
@@ -411,7 +453,7 @@ final class ActionExecutor {
                     NSWorkspace.shared.activateFileViewerSelecting([dest])
                     self.feedback(config, symbol: "photo", title: "已保存剪贴板图片", subtitle: dest.lastPathComponent)
                 } catch {
-                    self.feedback(config, symbol: "exclamationmark.triangle", title: "保存图片失败", subtitle: error.localizedDescription)
+                    self.handleFileOperationError(error, actionName: "保存剪贴板图片", directory: dir, config: config)
                 }
                 return
             }
@@ -425,7 +467,7 @@ final class ActionExecutor {
                     NSWorkspace.shared.activateFileViewerSelecting([dest])
                     self.feedback(config, symbol: "photo", title: "已保存剪贴板图片", subtitle: dest.lastPathComponent)
                 } catch {
-                    self.feedback(config, symbol: "exclamationmark.triangle", title: "保存图片失败", subtitle: error.localizedDescription)
+                    self.handleFileOperationError(error, actionName: "保存剪贴板图片", directory: dir, config: config)
                 }
                 return
             }
@@ -440,7 +482,7 @@ final class ActionExecutor {
                     NSWorkspace.shared.activateFileViewerSelecting([dest])
                     self.feedback(config, symbol: "doc.text", title: "已保存剪贴板文本", subtitle: dest.lastPathComponent)
                 } catch {
-                    self.feedback(config, symbol: "exclamationmark.triangle", title: "保存文本失败", subtitle: error.localizedDescription)
+                    self.handleFileOperationError(error, actionName: "保存剪贴板文本", directory: dir, config: config)
                 }
                 return
             }

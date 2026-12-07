@@ -8,6 +8,7 @@ import UniformTypeIdentifiers
 final class SettingsViewModel: ObservableObject {
     @Published var config: SuperMenuConfig
     @Published var extensionEnabled: Bool = false
+    @Published var fullDiskAccessGranted: Bool = false
     @Published var selectedTab: SidebarTab = .general
     @Published var showPreviewPopover: Bool = false
     @Published var previewBlankSpace: Bool = true
@@ -22,7 +23,15 @@ final class SettingsViewModel: ObservableObject {
 
     init() {
         self.config = ConfigStore.shared.loadConfig(isExtension: false)
-        refreshExtensionStatus()
+        refreshAllPermissions()
+
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.refreshAllPermissions()
+        }
     }
 
     func save() {
@@ -32,7 +41,79 @@ final class SettingsViewModel: ObservableObject {
 
     func reload() {
         self.config = ConfigStore.shared.loadConfig(isExtension: false)
+        refreshAllPermissions()
+    }
+
+    func refreshAllPermissions() {
         refreshExtensionStatus()
+        refreshFullDiskAccessStatus()
+    }
+
+    /// Silent, non-intrusive Full Disk Access check (never triggers a TCC popup).
+    func refreshFullDiskAccessStatus() {
+        let probes = [
+            NSHomeDirectory() + "/Library/Application Support/com.apple.TCC/TCC.db",
+            NSHomeDirectory() + "/Library/Safari/CloudTabs.db",
+            NSHomeDirectory() + "/Library/Mail",
+        ]
+        let fm = FileManager.default
+        let granted = probes.contains { path in
+            if fm.isReadableFile(atPath: path) {
+                return true
+            }
+            if let _ = try? fm.contentsOfDirectory(atPath: path) {
+                return true
+            }
+            return false
+        }
+        DispatchQueue.main.async {
+            self.fullDiskAccessGranted = granted
+        }
+    }
+
+    func openFullDiskAccessSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    func openFilesAndFoldersSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    func revealAppInFinder() {
+        NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+    }
+
+    /// Triggers native macOS folder access prompts for Desktop / Documents / Downloads if user prefers scoped access over Full Disk Access.
+    func requestCommonFoldersAccess() {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let fm = FileManager.default
+            let targets = [
+                ("桌面", NSHomeDirectory() + "/Desktop"),
+                ("文稿", NSHomeDirectory() + "/Documents"),
+                ("下载", NSHomeDirectory() + "/Downloads"),
+            ]
+            var okNames: [String] = []
+            var deniedNames: [String] = []
+            for (label, path) in targets {
+                if (try? fm.contentsOfDirectory(atPath: path)) != nil {
+                    okNames.append(label)
+                } else {
+                    deniedNames.append(label)
+                }
+            }
+            DispatchQueue.main.async {
+                self.refreshFullDiskAccessStatus()
+                if deniedNames.isEmpty {
+                    HUDPresenter.shared.show(symbol: "checkmark.circle", title: "常用目录权限正常", subtitle: "已允许访问：\(okNames.joined(separator: "、"))")
+                } else {
+                    HUDPresenter.shared.show(symbol: "exclamationmark.triangle", title: "部分目录未授权", subtitle: "被拒绝：\(deniedNames.joined(separator: "、"))，请前往系统设置开启", duration: 3.0)
+                }
+            }
+        }
     }
 
     func refreshExtensionStatus() {
@@ -283,14 +364,15 @@ struct GeneralTabView: View {
 
     var body: some View {
         Form {
-            Section("扩展状态") {
+            Section {
+                // 1. Finder Sync Extension
                 HStack(spacing: 12) {
                     Circle()
                         .fill(vm.extensionEnabled ? Color.green : Color.orange)
                         .frame(width: 8, height: 8)
 
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(vm.extensionEnabled ? "访达扩展已启用" : "访达扩展尚未启用")
+                        Text(vm.extensionEnabled ? "访达右键扩展已启用" : "访达右键扩展未启用")
                             .font(.body.weight(.medium))
                         Text(vm.extensionEnabled
                              ? "在访达空白处或文件上右键即可使用 SuperMenu。"
@@ -320,6 +402,60 @@ struct GeneralTabView: View {
                     .controlSize(.small)
                 }
                 .padding(.vertical, 2)
+
+                // 2. Full Disk Access / Folder Permissions
+                HStack(spacing: 12) {
+                    Circle()
+                        .fill(vm.fullDiskAccessGranted ? Color.green : Color.orange)
+                        .frame(width: 8, height: 8)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(vm.fullDiskAccessGranted ? "完全磁盘访问权限已授权" : "建议授予「完全磁盘访问权限」")
+                            .font(.body.weight(.medium))
+                        Text(vm.fullDiskAccessGranted
+                             ? "可在桌面、文稿、下载及移动硬盘等任意目录顺畅新建与整理文件。"
+                             : "未授权时，在桌面/文稿/下载等受保护目录新建文件可能会被系统拦截。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Spacer()
+
+                    if !vm.fullDiskAccessGranted {
+                        Button("前往授权…") {
+                            vm.openFullDiskAccessSettings()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+
+                        Menu("更多") {
+                            Button("请求「桌面/文稿/下载」目录权限") {
+                                vm.requestCommonFoldersAccess()
+                            }
+                            Button("打开「文件和文件夹」设置…") {
+                                vm.openFilesAndFoldersSettings()
+                            }
+                            Divider()
+                            Button("在访达中定位 SuperMenu.app（便于拖入授权）") {
+                                vm.revealAppInFinder()
+                            }
+                            Button("重新检测权限状态") {
+                                vm.refreshAllPermissions()
+                            }
+                        }
+                        .controlSize(.small)
+                    } else {
+                        Button("重新检测") {
+                            vm.refreshAllPermissions()
+                        }
+                        .controlSize(.small)
+                    }
+                }
+                .padding(.vertical, 2)
+            } header: {
+                Text("权限与扩展")
+            } footer: {
+                Text("回到此窗口时会自动重新检测权限状态。若不想开启完全磁盘访问，可点「更多」仅授权桌面、文稿与下载目录。")
             }
 
             Section("外观与启动") {
