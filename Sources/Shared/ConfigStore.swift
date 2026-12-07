@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import UniformTypeIdentifiers
 
 final class ConfigStore {
     static let shared = ConfigStore()
@@ -29,6 +30,12 @@ final class ConfigStore {
         return dir
     }
 
+    var localTemplateIconsDir: URL {
+        let dir = localAppSupportDir.appendingPathComponent("TemplateIcons", isDirectory: true)
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
     private var extensionMirrorDir: URL {
         URL(fileURLWithPath: NSHomeDirectory())
             .appendingPathComponent("Library/Containers/\(SuperMenuConstants.extensionBundleID)/Data/Library/Application Support/SuperMenu", isDirectory: true)
@@ -40,6 +47,10 @@ final class ConfigStore {
 
     private var extensionMirrorIconsDir: URL {
         extensionMirrorDir.appendingPathComponent("AppIcons", isDirectory: true)
+    }
+
+    private var extensionMirrorTemplateIconsDir: URL {
+        extensionMirrorDir.appendingPathComponent("TemplateIcons", isDirectory: true)
     }
 
     // MARK: - Load & Save
@@ -82,6 +93,7 @@ final class ConfigStore {
         try? data.write(to: extensionMirrorConfigURL, options: .atomic)
 
         syncAppIcons(for: mutable.terminals + mutable.editors)
+        syncTemplateIcons(templates: mutable.templates, customFiles: mutable.customTemplateFiles)
 
         DistributedNotificationCenter.default().post(
             name: Notification.Name("com.codingcn.SuperMenu.configDidChange"),
@@ -142,6 +154,25 @@ final class ConfigStore {
             let fileName = "\(app.id).png"
             try? pngData.write(to: localAppIconsDir.appendingPathComponent(fileName), options: .atomic)
             try? pngData.write(to: extensionMirrorIconsDir.appendingPathComponent(fileName), options: .atomic)
+        }
+    }
+
+    private func syncTemplateIcons(templates: [FileTemplateItem], customFiles: [String]) {
+        try? fm.createDirectory(at: extensionMirrorTemplateIconsDir, withIntermediateDirectories: true)
+
+        var exts = Set(templates.map { $0.fileExtension.lowercased() }.filter { !$0.isEmpty })
+        for filename in customFiles {
+            let ext = (filename as NSString).pathExtension.lowercased()
+            if !ext.isEmpty { exts.insert(ext) }
+        }
+
+        for ext in exts {
+            let utType = UTType(filenameExtension: ext) ?? .data
+            let icon = NSWorkspace.shared.icon(for: utType)
+            guard let pngData = renderIconToRetinaPNG(icon, pointSize: 16) else { continue }
+            let fileName = "ext_\(ext).png"
+            try? pngData.write(to: localTemplateIconsDir.appendingPathComponent(fileName), options: .atomic)
+            try? pngData.write(to: extensionMirrorTemplateIconsDir.appendingPathComponent(fileName), options: .atomic)
         }
     }
 

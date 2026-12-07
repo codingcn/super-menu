@@ -24,6 +24,7 @@ swiftc -O -application-extension \
   -framework AppKit \
   -framework FinderSync \
   -framework Foundation \
+  -framework UniformTypeIdentifiers \
   -Xlinker -e -Xlinker _NSExtensionMain \
   -o "$EXT_MACOS_DIR/SuperMenuFinder"
 

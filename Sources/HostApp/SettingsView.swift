@@ -639,9 +639,11 @@ struct TemplatesTabView: View {
                         )
                     } else {
                         ForEach(vm.config.customTemplateFiles, id: \.self) { filename in
-                            HStack {
-                                Image(systemName: "doc")
-                                    .foregroundStyle(.secondary)
+                            HStack(spacing: 10) {
+                                let ext = (filename as NSString).pathExtension
+                                Image(nsImage: NSWorkspace.shared.icon(for: UTType(filenameExtension: ext) ?? .data))
+                                    .resizable()
+                                    .frame(width: 20, height: 20)
                                 Text(filename)
                                 Spacer()
                                 Button(role: .destructive) {
@@ -692,10 +694,10 @@ struct TemplatesTabView: View {
                     ForEach($vm.config.templates) { $tpl in
                         if tpl.category == category {
                             HStack(spacing: 12) {
-                                Image(systemName: tpl.systemImage)
-                                    .font(.system(size: 13.5))
-                                    .frame(width: 20, alignment: .center)
-                                    .foregroundStyle(tpl.enabled ? .primary : .tertiary)
+                                Image(nsImage: NSWorkspace.shared.icon(for: UTType(filenameExtension: tpl.fileExtension) ?? .data))
+                                    .resizable()
+                                    .frame(width: 20, height: 20)
+                                    .opacity(tpl.enabled ? 1.0 : 0.45)
 
                                 Text(tpl.name)
                                     .foregroundStyle(tpl.enabled ? .primary : .secondary)

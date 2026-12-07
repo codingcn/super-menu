@@ -1,6 +1,7 @@
 import AppKit
 import FinderSync
 import Foundation
+import UniformTypeIdentifiers
 
 @objc(FinderSync)
 class FinderSync: FIFinderSync {
@@ -483,7 +484,7 @@ class FinderSync: FIFinderSync {
             items.append(
                 makeItem(
                     title: tpl.name,
-                    image: nativeSymbol(tpl.systemImage, accent: Palette.blue, style: style),
+                    image: loadFileTypeIcon(ext: tpl.fileExtension, fallbackSymbol: tpl.systemImage, style: style),
                     payload: ActionPayload(kind: .newBuiltInFile, targetDirectory: ctx.targetDir, selectedPaths: ctx.selectedPaths, itemID: tpl.id)
                 )
             )
@@ -497,7 +498,7 @@ class FinderSync: FIFinderSync {
             items.append(
                 makeItem(
                     title: tpl.name,
-                    image: nativeSymbol(tpl.systemImage, accent: Palette.indigo, style: style),
+                    image: loadFileTypeIcon(ext: tpl.fileExtension, fallbackSymbol: tpl.systemImage, style: style),
                     payload: ActionPayload(kind: .newBuiltInFile, targetDirectory: ctx.targetDir, selectedPaths: ctx.selectedPaths, itemID: tpl.id)
                 )
             )
@@ -506,10 +507,11 @@ class FinderSync: FIFinderSync {
         if !config.customTemplateFiles.isEmpty {
             if !items.isEmpty { items.append(.separator()) }
             for filename in config.customTemplateFiles {
+                let ext = (filename as NSString).pathExtension
                 items.append(
                     makeItem(
                         title: filename,
-                        image: nativeSymbol("doc.badge.gearshape", accent: Palette.teal, style: style),
+                        image: loadFileTypeIcon(ext: ext, fallbackSymbol: "doc", style: style),
                         payload: ActionPayload(kind: .newCustomTemplateFile, targetDirectory: ctx.targetDir, selectedPaths: ctx.selectedPaths, itemID: filename)
                     )
                 )
@@ -552,6 +554,25 @@ class FinderSync: FIFinderSync {
             return img
         }
         return nativeSymbol(fallback, accent: Palette.slate, style: style)
+    }
+
+    private func loadFileTypeIcon(ext: String, fallbackSymbol: String, style: MenuIconStyle) -> NSImage? {
+        let lower = ext.lowercased()
+        if !lower.isEmpty {
+            let cached = ConfigStore.shared.localTemplateIconsDir.appendingPathComponent("ext_\(lower).png")
+            if let data = try? Data(contentsOf: cached), let img = NSImage(data: data) {
+                img.size = NSSize(width: 16, height: 16)
+                img.isTemplate = false
+                return img
+            }
+            if let utType = UTType(filenameExtension: lower) {
+                let icon = NSWorkspace.shared.icon(for: utType)
+                icon.size = NSSize(width: 16, height: 16)
+                icon.isTemplate = false
+                return icon
+            }
+        }
+        return nativeSymbol(fallbackSymbol, accent: Palette.blue, style: style)
     }
 
     /// Renders an optical-matched 16×16pt @2x monochrome SF Symbol matching macOS Finder's native menu icons.
