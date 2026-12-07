@@ -185,24 +185,23 @@ final class ConfigStore {
             hints: [.ctm: AffineTransform(scale: 2.0)]
         ) else { return nil }
 
-        guard let rep = NSBitmapImageRep(
-            bitmapDataPlanes: nil,
-            pixelsWide: px,
-            pixelsHigh: px,
-            bitsPerSample: 8,
-            samplesPerPixel: 4,
-            hasAlpha: true,
-            isPlanar: false,
-            colorSpaceName: .deviceRGB,
-            bytesPerRow: 0,
-            bitsPerPixel: 0
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil,
+            width: px,
+            height: px,
+            bitsPerComponent: 8,
+            bytesPerRow: px * 4,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ) else { return nil }
-        rep.size = NSSize(width: pointSize, height: pointSize)
 
-        if let ctx = NSGraphicsContext(bitmapImageRep: rep)?.cgContext {
-            ctx.interpolationQuality = .high
-            ctx.draw(cgImg, in: CGRect(x: 0, y: 0, width: px, height: px))
-        }
+        ctx.interpolationQuality = .high
+        ctx.draw(cgImg, in: CGRect(x: 0, y: 0, width: px, height: px))
+
+        guard let outCG = ctx.makeImage() else { return nil }
+        let rep = NSBitmapImageRep(cgImage: outCG)
+        rep.size = NSSize(width: pointSize, height: pointSize)
         return rep.representation(using: .png, properties: [:])
     }
 

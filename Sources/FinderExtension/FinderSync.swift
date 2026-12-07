@@ -627,34 +627,33 @@ class FinderSync: FIFinderSync {
 
         let pt: CGFloat = 16
         let px = 32
-        guard let rep = NSBitmapImageRep(
-            bitmapDataPlanes: nil,
-            pixelsWide: px,
-            pixelsHigh: px,
-            bitsPerSample: 8,
-            samplesPerPixel: 4,
-            hasAlpha: true,
-            isPlanar: false,
-            colorSpaceName: .deviceRGB,
-            bytesPerRow: 0,
-            bitsPerPixel: 0
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil,
+            width: px,
+            height: px,
+            bitsPerComponent: 8,
+            bytesPerRow: px * 4,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ) else {
             return configured
         }
-        rep.size = NSSize(width: pt, height: pt)
 
-        if let ctx = NSGraphicsContext(bitmapImageRep: rep)?.cgContext {
-            ctx.interpolationQuality = .high
-            let symW = CGFloat(cgSym.width)
-            let symH = CGFloat(cgSym.height)
-            let maxDim = max(symW, symH, 1)
-            let scale: CGFloat = maxDim > CGFloat(px) ? (CGFloat(px) / maxDim) : 1.0
-            let drawW = (symW * scale).rounded()
-            let drawH = (symH * scale).rounded()
-            let x = ((CGFloat(px) - drawW) / 2.0).rounded()
-            let y = ((CGFloat(px) - drawH) / 2.0).rounded()
-            ctx.draw(cgSym, in: CGRect(x: x, y: y, width: drawW, height: drawH))
-        }
+        ctx.interpolationQuality = .high
+        let symW = CGFloat(cgSym.width)
+        let symH = CGFloat(cgSym.height)
+        let maxDim = max(symW, symH, 1)
+        let scale: CGFloat = maxDim > 28.0 ? (28.0 / maxDim) : 1.0
+        let drawW = (symW * scale).rounded()
+        let drawH = (symH * scale).rounded()
+        let x = ((CGFloat(px) - drawW) / 2.0).rounded()
+        let y = ((CGFloat(px) - drawH) / 2.0).rounded()
+        ctx.draw(cgSym, in: CGRect(x: x, y: y, width: drawW, height: drawH))
+
+        guard let outCG = ctx.makeImage() else { return configured }
+        let rep = NSBitmapImageRep(cgImage: outCG)
+        rep.size = NSSize(width: pt, height: pt)
 
         let out = NSImage(size: NSSize(width: pt, height: pt))
         out.addRepresentation(rep)
