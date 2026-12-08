@@ -613,8 +613,8 @@ class FinderSync: FIFinderSync {
             switch style {
             case .nativeMonochrome:
                 tint = dark
-                    ? NSColor(calibratedWhite: 1.0, alpha: 0.92)
-                    : NSColor(calibratedWhite: 0.0, alpha: 0.85)
+                    ? NSColor(calibratedWhite: 1.0, alpha: 1.0)
+                    : NSColor(calibratedWhite: 0.0, alpha: 0.90)
             case .subtleAccent:
                 tint = dark ? accent.dark : accent.light
             }
@@ -624,9 +624,9 @@ class FinderSync: FIFinderSync {
             return nil
         }
 
-        // Choose native optical size that fits inside 32×32px @2x with 1:1 pixel accuracy (no fractional downscaling blur)
-        let cfg = NSImage.SymbolConfiguration(pointSize: 12.5, weight: .regular, scale: .medium)
-            .applying(NSImage.SymbolConfiguration(paletteColors: [tint]))
+        // Pass [tint, tint, tint] so multi-layer SF Symbols (terminal, ellipsis.circle, doc.on.doc) never dim secondary strokes
+        let cfg = NSImage.SymbolConfiguration(pointSize: 13.5, weight: .regular, scale: .medium)
+            .applying(NSImage.SymbolConfiguration(paletteColors: [tint, tint, tint]))
         let configured = base.withSymbolConfiguration(cfg) ?? base
 
         var proposed = NSRect(origin: .zero, size: configured.size)
@@ -657,12 +657,15 @@ class FinderSync: FIFinderSync {
         let symW = CGFloat(cgSym.width)
         let symH = CGFloat(cgSym.height)
         let maxDim = max(symW, symH, 1)
-        let scale: CGFloat = maxDim > 28.0 ? (28.0 / maxDim) : 1.0
+        let scale: CGFloat = maxDim > 30.0 ? (30.0 / maxDim) : 1.0
         let drawW = (symW * scale).rounded()
         let drawH = (symH * scale).rounded()
         let x = ((CGFloat(px) - drawW) / 2.0).rounded()
         let y = ((CGFloat(px) - drawH) / 2.0).rounded()
-        ctx.draw(cgSym, in: CGRect(x: x, y: y, width: drawW, height: drawH))
+        let drawRect = CGRect(x: x, y: y, width: drawW, height: drawH)
+        ctx.clip(to: drawRect, mask: cgSym)
+        ctx.setFillColor(tint.cgColor)
+        ctx.fill(drawRect)
 
         guard let outCG = ctx.makeImage() else { return configured }
         let rep = NSBitmapImageRep(cgImage: outCG)
