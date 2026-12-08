@@ -9,6 +9,8 @@ final class SettingsViewModel: ObservableObject {
     @Published var config: SuperMenuConfig
     @Published var extensionEnabled: Bool = false
     @Published var fullDiskAccessGranted: Bool = false
+    @Published var commonFoldersGranted: Bool = false
+    @Published var showFDAGuideSheet: Bool = false
     @Published var selectedTab: SidebarTab = .general
     @Published var showPreviewPopover: Bool = false
     @Published var previewBlankSpace: Bool = true
@@ -53,22 +55,39 @@ final class SettingsViewModel: ObservableObject {
     func refreshFullDiskAccessStatus() {
         let probes = [
             NSHomeDirectory() + "/Library/Application Support/com.apple.TCC/TCC.db",
-            NSHomeDirectory() + "/Library/Safari/CloudTabs.db",
-            NSHomeDirectory() + "/Library/Mail",
+            NSHomeDirectory() + "/Library/Safari/Bookmarks.plist",
+            NSHomeDirectory() + "/Library/Safari/History.db",
+            NSHomeDirectory() + "/Library/Messages/chat.db",
         ]
-        let fm = FileManager.default
-        let granted = probes.contains { path in
-            if fm.isReadableFile(atPath: path) {
-                return true
+        var granted = false
+        for path in probes {
+            let fd = open(path, O_RDONLY)
+            if fd >= 0 {
+                close(fd)
+                granted = true
+                break
             }
-            if let _ = try? fm.contentsOfDirectory(atPath: path) {
-                return true
-            }
-            return false
         }
         DispatchQueue.main.async {
             self.fullDiskAccessGranted = granted
+            if granted {
+                self.commonFoldersGranted = true
+            }
         }
+    }
+
+    /// Attempts a harmless open() on an FDA-protected file to nudge macOS TCC registration, then opens System Settings.
+    func triggerFDARegistrationAndOpenSettings() {
+        let probes = [
+            NSHomeDirectory() + "/Library/Safari/Bookmarks.plist",
+            NSHomeDirectory() + "/Library/Messages/chat.db",
+            NSHomeDirectory() + "/Library/Application Support/com.apple.TCC/TCC.db",
+        ]
+        for path in probes {
+            let fd = open(path, O_RDONLY)
+            if fd >= 0 { close(fd) }
+        }
+        openFullDiskAccessSettings()
     }
 
     func openFullDiskAccessSettings() {
@@ -87,7 +106,7 @@ final class SettingsViewModel: ObservableObject {
         NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
     }
 
-    /// Triggers native macOS folder access prompts for Desktop / Documents / Downloads if user prefers scoped access over Full Disk Access.
+    /// Triggers native macOS folder access prompts for Desktop / Documents / Downloads (1-click Allow).
     func requestCommonFoldersAccess() {
         DispatchQueue.global(qos: .userInitiated).async {
             let fm = FileManager.default
@@ -106,11 +125,12 @@ final class SettingsViewModel: ObservableObject {
                 }
             }
             DispatchQueue.main.async {
+                self.commonFoldersGranted = deniedNames.isEmpty
                 self.refreshFullDiskAccessStatus()
                 if deniedNames.isEmpty {
-                    HUDPresenter.shared.show(symbol: "checkmark.circle", title: "常用目录权限正常", subtitle: "已允许访问：\(okNames.joined(separator: "、"))")
+                    HUDPresenter.shared.show(symbol: "checkmark.circle", title: "常用目录权限已就绪", subtitle: "已授权：\(okNames.joined(separator: "、"))")
                 } else {
-                    HUDPresenter.shared.show(symbol: "exclamationmark.triangle", title: "部分目录未授权", subtitle: "被拒绝：\(deniedNames.joined(separator: "、"))，请前往系统设置开启", duration: 3.0)
+                    HUDPresenter.shared.show(symbol: "exclamationmark.triangle", title: "部分目录未授权", subtitle: "未允许：\(deniedNames.joined(separator: "、"))，可在系统设置开启", duration: 3.0)
                 }
             }
         }
@@ -403,18 +423,51 @@ struct GeneralTabView: View {
                 }
                 .padding(.vertical, 2)
 
-                // 2. Full Disk Access / Folder Permissions
+                // 2. Common Protected Folders (1-click native macOS dialog)
                 HStack(spacing: 12) {
                     Circle()
-                        .fill(vm.fullDiskAccessGranted ? Color.green : Color.orange)
+                        .fill((vm.commonFoldersGranted || vm.fullDiskAccessGranted) ? Color.green : Color.orange)
                         .frame(width: 8, height: 8)
 
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(vm.fullDiskAccessGranted ? "完全磁盘访问权限已授权" : "建议授予「完全磁盘访问权限」")
+                        Text((vm.commonFoldersGranted || vm.fullDiskAccessGranted) ? "常用目录权限已就绪" : "常用目录权限（桌面 / 文稿 / 下载）")
+                            .font(.body.weight(.medium))
+                        Text((vm.commonFoldersGranted || vm.fullDiskAccessGranted)
+                             ? "已在受保护目录中正常放行新建与整理操作。"
+                             : "点击右侧按钮会弹出系统授权框，点「允许」即可自动完成。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Spacer()
+
+                    if !(vm.commonFoldersGranted || vm.fullDiskAccessGranted) {
+                        Button("一键授权") {
+                            vm.requestCommonFoldersAccess()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                    } else {
+                        Button("重新检测") {
+                            vm.requestCommonFoldersAccess()
+                        }
+                        .controlSize(.small)
+                    }
+                }
+                .padding(.vertical, 2)
+
+                // 3. Full Disk Access (Optional, for external drives & all paths, with draggable app icon guide)
+                HStack(spacing: 12) {
+                    Circle()
+                        .fill(vm.fullDiskAccessGranted ? Color.green : Color.secondary.opacity(0.45))
+                        .frame(width: 8, height: 8)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(vm.fullDiskAccessGranted ? "完全磁盘访问权限已授权" : "完全磁盘访问权限（可选）")
                             .font(.body.weight(.medium))
                         Text(vm.fullDiskAccessGranted
-                             ? "可在桌面、文稿、下载及移动硬盘等任意目录顺畅新建与整理文件。"
-                             : "未授权时，在桌面/文稿/下载等受保护目录新建文件可能会被系统拦截。")
+                             ? "支持外接移动硬盘与全盘任意目录，无需再逐项弹窗。"
+                             : "如需在移动硬盘或任意系统目录免弹窗操作，可开启此项。")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -422,40 +475,23 @@ struct GeneralTabView: View {
                     Spacer()
 
                     if !vm.fullDiskAccessGranted {
-                        Button("前往授权…") {
-                            vm.openFullDiskAccessSettings()
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
-
-                        Menu("更多") {
-                            Button("请求「桌面/文稿/下载」目录权限") {
-                                vm.requestCommonFoldersAccess()
-                            }
-                            Button("打开「文件和文件夹」设置…") {
-                                vm.openFilesAndFoldersSettings()
-                            }
-                            Divider()
-                            Button("在访达中定位 SuperMenu.app（便于拖入授权）") {
-                                vm.revealAppInFinder()
-                            }
-                            Button("重新检测权限状态") {
-                                vm.refreshAllPermissions()
-                            }
+                        Button("拖入授权引导…") {
+                            vm.showFDAGuideSheet = true
                         }
                         .controlSize(.small)
                     } else {
-                        Button("重新检测") {
+                        Button("已授权") {
                             vm.refreshAllPermissions()
                         }
                         .controlSize(.small)
+                        .disabled(true)
                     }
                 }
                 .padding(.vertical, 2)
             } header: {
                 Text("权限与扩展")
             } footer: {
-                Text("回到此窗口时会自动重新检测权限状态。若不想开启完全磁盘访问，可点「更多」仅授权桌面、文稿与下载目录。")
+                Text("系统默认不会将本地编译的应用自动加入「完全磁盘访问」列表；日常使用推荐直接点「一键授权」通过系统弹窗放行。")
             }
 
             Section("外观与启动") {
@@ -530,6 +566,68 @@ struct GeneralTabView: View {
             }
         }
         .formStyle(.grouped)
+        .sheet(isPresented: $vm.showFDAGuideSheet) {
+            FDAGuideSheet(vm: vm)
+        }
+    }
+}
+
+private struct FDAGuideSheet: View {
+    @ObservedObject var vm: SettingsViewModel
+
+    var body: some View {
+        VStack(spacing: 16) {
+            VStack(spacing: 8) {
+                Image(nsImage: NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath))
+                    .resizable()
+                    .frame(width: 64, height: 64)
+                    .onDrag {
+                        NSItemProvider(object: Bundle.main.bundleURL as NSURL)
+                    }
+                    .help("按住我，直接拖进「完全磁盘访问权限」窗口")
+
+                Text("按住上方图标，直接拖入系统设置列表")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 14)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+                    .foregroundStyle(.quaternary)
+            )
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("授予「完全磁盘访问权限」只需两步：")
+                    .font(.headline)
+                Text("1. 点击下方「打开系统设置」，进入完全磁盘访问权限列表。")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Text("2. 将上方 SuperMenu 图标直接拖入列表（或点左下角「+」选择 应用程序 → SuperMenu），开启开关即可。")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            HStack {
+                Button("在访达中显示") {
+                    vm.revealAppInFinder()
+                }
+                Spacer()
+                Button("关闭") {
+                    vm.showFDAGuideSheet = false
+                }
+                .keyboardShortcut(.cancelAction)
+                Button("打开系统设置") {
+                    vm.triggerFDARegistrationAndOpenSettings()
+                }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(22)
+        .frame(width: 420)
     }
 }
 
