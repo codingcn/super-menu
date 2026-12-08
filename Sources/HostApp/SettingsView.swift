@@ -54,7 +54,7 @@ final class SettingsViewModel: ObservableObject {
     /// Silent, non-intrusive Full Disk Access check (never triggers a TCC popup).
     func refreshFullDiskAccessStatus() {
         let probes = [
-            NSHomeDirectory() + "/Library/Application Support/com.apple.TCC/TCC.db",
+            "/Library/Application Support/com.apple.TCC/TCC.db",
             NSHomeDirectory() + "/Library/Safari/Bookmarks.plist",
             NSHomeDirectory() + "/Library/Safari/History.db",
             NSHomeDirectory() + "/Library/Messages/chat.db",
@@ -69,9 +69,14 @@ final class SettingsViewModel: ObservableObject {
             }
         }
         DispatchQueue.main.async {
+            let wasShowingGuide = self.showFDAGuideSheet
             self.fullDiskAccessGranted = granted
             if granted {
                 self.commonFoldersGranted = true
+                if wasShowingGuide {
+                    self.showFDAGuideSheet = false
+                    HUDPresenter.shared.show(symbol: "checkmark.circle.fill", title: "完全磁盘访问权限已授权")
+                }
             }
         }
     }
@@ -574,6 +579,7 @@ struct GeneralTabView: View {
 
 private struct FDAGuideSheet: View {
     @ObservedObject var vm: SettingsViewModel
+    private let pollTimer = Timer.publish(every: 0.8, on: .main, in: .common).autoconnect()
 
     var body: some View {
         VStack(spacing: 16) {
@@ -628,6 +634,9 @@ private struct FDAGuideSheet: View {
         }
         .padding(22)
         .frame(width: 420)
+        .onReceive(pollTimer) { _ in
+            vm.refreshFullDiskAccessStatus()
+        }
     }
 }
 
